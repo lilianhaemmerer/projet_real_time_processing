@@ -34,6 +34,10 @@ typedef float MY_TYPE;
 typedef double MY_TYPE;
 #define FORMAT RTAUDIO_FLOAT64
 
+struct userData // struct de la q3c
+  {
+    unsigned int bufferBytes;
+  };
 
 void usage( void ) {
   // Error function in case of incorrect command-line
@@ -81,10 +85,10 @@ int inout( void *outputBuffer, void *inputBuffer, unsigned int /*nBufferFrames*/
     streamTimePrintTime += streamTimePrintIncrement;
   }
 
-  unsigned int *bytes = (unsigned int *) data;
+  userData *userdata = (userData *) data;
   // memcpy( outputBuffer, inputBuffer, *bytes );
   //remplacement memcpy()
-  size_t nbElements = (*bytes) / sizeof(MY_TYPE);
+  size_t nbElements = userdata->bufferBytes / sizeof(MY_TYPE);
   MY_TYPE *in = (MY_TYPE *) inputBuffer;
   MY_TYPE *out = (MY_TYPE *) outputBuffer;
   for (size_t i = 0; i < nbElements; i++) {
@@ -95,8 +99,9 @@ int inout( void *outputBuffer, void *inputBuffer, unsigned int /*nBufferFrames*/
 
 int main( int argc, char *argv[] )
 {
-  unsigned int channels, fs, bufferBytes, oDevice = 0, iDevice = 0, iOffset = 0, oOffset = 0;
+  unsigned int channels, fs, oDevice = 0, iDevice = 0, iOffset = 0, oOffset = 0;
 
+  
   // Minimal command-line checking
   if (argc < 3 || argc > 7 ) usage();
 
@@ -146,9 +151,10 @@ int main( int argc, char *argv[] )
   
   RtAudio::StreamOptions options;
   //options.flags |= RTAUDIO_NONINTERLEAVED;
-
-  bufferBytes = bufferFrames * channels * sizeof( MY_TYPE );
-  if ( adac.openStream( &oParams, &iParams, FORMAT, fs, &bufferFrames, &inout, (void *)&bufferBytes, &options ) ) {
+  struct userData data;
+  data.bufferBytes = bufferFrames * channels * sizeof( MY_TYPE );
+  
+  if ( adac.openStream( &oParams, &iParams, FORMAT, fs, &bufferFrames, &inout, &data, &options ) ) {
     goto cleanup;
   }
 
