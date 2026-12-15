@@ -44,8 +44,32 @@ struct userData // struct de la q3c
   MY_TYPE *samples;       // whole audio file in memory
   size_t NSamplesInFile;             // total number of samples in the file
   size_t positionInFile;               // index of the next sample to send
-  };
+  
+  // dump
+  double *buff_in;   // dump entrée
+  double *buff_out;  // dump sortie
+  int tailleBufferDump;        // taille des buffers dump
+  int indexIn;        // têtes d'écriture
+  int indexOut;
+};
 
+int write_buff_dump(double* buff, const int n_buff, double* buff_dump, const int n_buff_dump, int* ind_dump) {
+
+  int i = 0;
+  for (i = 0; i < n_buff; i++) 
+  {
+    if (*ind_dump < n_buff_dump) 
+    {
+      buff_dump[*ind_dump] = buff[i];
+      (*ind_dump)++;
+    } else 
+    {
+      break;
+    }
+  }
+
+  return i;
+}
 void usage( void ) {
   // Error function in case of incorrect command-line
   // argument specifications
@@ -80,11 +104,12 @@ unsigned int getDeviceIndex( std::vector<std::string> deviceNames, bool isInput 
 double streamTimePrintIncrement = 1.0; // seconds
 double streamTimePrintTime = 1.0; // seconds
 
-int inout( void *outputBuffer, void* /*inputBuffer*/, unsigned int nBufferFrames,
+int inout( void *outputBuffer, void* inputBuffer, unsigned int nBufferFrames,
            double streamTime, RtAudioStreamStatus status, void *data )
 {
   // Since the number of input and output channels is equal, we can do
   // a simple buffer copy operation here.
+
   if ( status ) std::cout << "Stream over/underflow detected." << std::endl;
 
   if ( streamTime >= streamTimePrintTime ) {
@@ -103,20 +128,20 @@ int inout( void *outputBuffer, void* /*inputBuffer*/, unsigned int nBufferFrames
 
   userData *userdata = (userData *) data;
   MY_TYPE *out = (MY_TYPE *) outputBuffer;
+  MY_TYPE *in = (MY_TYPE *) inputBuffer;
 
   // size_t N = userdata->bufferBytes / sizeof(MY_TYPE);   // = nBufferFrames * channels avec micro
   size_t N = (size_t) nBufferFrames * userdata->channels; //ave cfichier
+  write_buff_dump(in, N, userdata->buff_in, userdata->tailleBufferDump, &userdata->indexIn);
 
-  size_t remaining = userdata->NSamplesInFile - userdata->positionInFile;
-  size_t nCopy = (remaining < N) ? remaining : N;
+  for (size_t i = 0; i < N; i++) {
+      out[i] = userdata->samples[userdata->positionInFile];
+      userdata->positionInFile++;
+      if (userdata->positionInFile >= userdata->NSamplesInFile)
+          userdata->positionInFile = 0;
+  }
+  write_buff_dump(out, N, userdata->buff_out, userdata->tailleBufferDump, &userdata->indexOut);
 
-  for ( size_t i = 0; i < nCopy; i++ )
-    out[i] = userdata->samples[userdata->positionInFile + i];
-
-  for ( size_t i = nCopy; i < N; i++ )
-    out[i] = 0.0;
-
-  userdata->positionInFile += nCopy;
   return 0;
 }
 
@@ -163,7 +188,7 @@ int main( int argc, char *argv[] )
   adac.showWarnings( true );
 
   // Set the same number of channels for both input and output.
-  unsigned int bufferFrames = 512;
+  unsigned int bufferFrames = 512; // 512
   RtAudio::StreamParameters iParams, oParams;
   iParams.nChannels = channels;
   iParams.firstChannel = iOffset;
@@ -192,7 +217,12 @@ int main( int argc, char *argv[] )
   data.channels = channels; // avec fichier
   data.positionInFile = 0;
   data.NSamplesInFile = nRead;
-  data.samples        = fileSamples.data();
+  data.samples = fileSamples.data();
+  data.tailleBufferDump  = fs * 10; //10S
+  data.buff_in  = (double*) calloc(data.tailleBufferDump, sizeof(double));
+  data.buff_out  = (double*) calloc(data.tailleBufferDump, sizeof(double));
+
+  data.indexIn = data.indexOut = 0;
 
   if ( adac.openStream( &oParams, &iParams, FORMAT, fs, &bufferFrames, &inout, &data, &options ) ) {
     goto cleanup;
@@ -215,6 +245,18 @@ int main( int argc, char *argv[] )
 
  cleanup:
   if ( adac.isStreamOpen() ) adac.closeStream();
+
+// question9
+  FILE *f = fopen("/home/lilian/Documents/sicom3A/real_time_processing/BE_tstr_2026_v1(1)/BE_tstr_2026_v1/python/dump_in.bin", "wb");
+  fwrite(data.buff_in, sizeof(double), data.indexIn, f);
+  fclose(f);
+
+  f = fopen("/home/lilian/Documents/sicom3A/real_time_processing/BE_tstr_2026_v1(1)/BE_tstr_2026_v1/python/dump_out.bin", "wb");
+  fwrite(data.buff_out, sizeof(double), data.indexOut, f);
+  fclose(f);
+
+  free(data.buff_in);
+  free(data.buff_out);
 
   return 0;
 }
