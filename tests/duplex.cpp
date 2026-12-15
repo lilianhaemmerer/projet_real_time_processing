@@ -15,6 +15,42 @@
 #include <vector>
 #include <string>
 #include <cstdio>
+#include <cmath>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+// extern "C" {
+//   int get_nextpow2(int n);
+//   int fftr(double *x, double *y, const int m);
+// }
+
+extern "C" {
+  #define PI 3.14159265358979323846
+  #include "/home/lilian/Documents/sicom3A/real_time_processing/BE_tstr_2026_v1(1)/BE_tstr_2026_v1/c/somefunc.cpp"
+}
+
+void get_harmonics_amp(const double* x, int Nx, double fs, double f0, int K, double* amps) {
+  int n_fft = get_nextpow2(Nx);
+  std::vector<double> re(n_fft, 0.0), im(n_fft, 0.0);
+  for (int i = 0; i < Nx; i++) re[i] = x[i];
+
+  fftr(re.data(), im.data(), n_fft);
+  double df = fs / n_fft;
+
+  for (int k = 1; k <= K; k++) {
+    double fk = k * f0;
+    if (f0 <= 0.0 || fk >= fs * 0.5) { amps[k - 1] = 0.0; continue; }
+
+    int bin = (int) std::round(fk / df);
+    if (bin < 1) bin = 1;
+    if (bin >= n_fft / 2) bin = n_fft / 2 - 1;
+
+    double mag = std::hypot(re[bin], im[bin]);
+    amps[k - 1] = (2.0 * mag) / n_fft;
+  }
+}
 
 /*
 typedef char MY_TYPE;
@@ -62,6 +98,11 @@ struct userData // struct de la q3c
   double *buff_f0;
   int tailleBufferF0;
   int indexF0;
+
+  //synthese
+  // Synthèse additive
+  int nbHarmonics;
+  double *phases;
 };
 
 
@@ -83,23 +124,7 @@ double find_f0_simple(const double* y, int Ny, double fs, double f_min, double f
     return fs / static_cast<double>(best_n);
 }
 
-int write_buff_dump(double* buff, const int n_buff, double* buff_dump, const int n_buff_dump, int* ind_dump) {
 
-  int i = 0;
-  for (i = 0; i < n_buff; i++) 
-  {
-    if (*ind_dump < n_buff_dump) 
-    {
-      buff_dump[*ind_dump] = buff[i];
-      (*ind_dump)++;
-    } else 
-    {
-      break;
-    }
-  }
-
-  return i;
-}
 void usage( void ) {
   // Error function in case of incorrect command-line
   // argument specifications
@@ -171,12 +196,19 @@ int inout( void *outputBuffer, void* inputBuffer, unsigned int nBufferFrames,
   // size_t N = userdata->bufferBytes / sizeof(MY_TYPE);   // = nBufferFrames * channels avec micro
   size_t N = (size_t) nBufferFrames * userdata->channels; //ave cfichier
   write_buff_dump(in, N, userdata->buff_in, userdata->tailleBufferDump, &userdata->indexIn);
-
+  // sans synthese
+  // for (size_t i = 0; i < N; i++) {
+  //     out[i] = userdata->samples[userdata->positionInFile];
+  //     userdata->positionInFile++;
+  //     if (userdata->positionInFile >= userdata->NSamplesInFile)
+  //         userdata->positionInFile = 0;
+  // }
+  std::vector<double> sig_in(N, 0.0);
   for (size_t i = 0; i < N; i++) {
-      out[i] = userdata->samples[userdata->positionInFile];
-      userdata->positionInFile++;
-      if (userdata->positionInFile >= userdata->NSamplesInFile)
-          userdata->positionInFile = 0;
+    sig_in[i] = userdata->samples[userdata->positionInFile];
+    userdata->positionInFile++;
+    if (userdata->positionInFile >= userdata->NSamplesInFile)
+      userdata->positionInFile = 0;
   }
   write_buff_dump(out, N, userdata->buff_out, userdata->tailleBufferDump, &userdata->indexOut);
 
@@ -193,6 +225,27 @@ int inout( void *outputBuffer, void* inputBuffer, unsigned int nBufferFrames,
   
   // F0
   double f0 = find_f0_simple(autocorr_buf, Ny, userdata->fs, 100.0, 400.0); // a voir en fonction des applications pour le range des la fmax et fmin
+  // synthese 
+  std::vector<double> amps(userdata->nbHarmonics, 0.0);
+  get_harmonics_amp(sig_in.data(), Nx, userdata->fs, f0, userdata->nbHarmonics, amps.data());
+  for (size_t i = 0; i < N; i++) {
+    double s = 0.0;
+    for (int k = 1; k <= userdata->nbHarmonics; k++) {
+      double fk = k * f0;
+      if (f0 <= 0.0 || fk >= userdata->fs * 0.5) continue;
+
+      // Question 17 (sans phase continue) : double ph = 2.0 * M_PI * fk * ((double)i / userdata->fs);
+      // Question 18 (avec phase continue) :
+      userdata->phases[k - 1] += 2.0 * M_PI * fk / userdata->fs;
+      double ph = userdata->phases[k - 1];
+
+      s += amps[k - 1] * std::cos(ph);
+    }
+    if (s > 1.0) s = 1.0;
+    if (s < -1.0) s = -1.0;
+    out[i] = (MY_TYPE) s;
+  }
+
   write_buff_dump(&f0, 1, userdata->buff_f0, userdata->tailleBufferF0, &userdata->indexF0);
   return 0;
 }
@@ -283,6 +336,9 @@ int main( int argc, char *argv[] )
   data.tailleBufferF0 = data.tailleBufferDump; // largement assez (1 valeur par callback)
   data.buff_f0 = (double*) calloc(data.tailleBufferF0, sizeof(double));
   data.indexF0 = 0;
+  //synthese
+  data.nbHarmonics = 10;
+  data.phases = (double*) calloc(data.nbHarmonics, sizeof(double));
 
   if ( adac.openStream( &oParams, &iParams, FORMAT, fs, &bufferFrames, &inout, &data, &options ) ) {
     goto cleanup;
