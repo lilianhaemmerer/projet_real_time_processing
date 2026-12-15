@@ -51,6 +51,11 @@ struct userData // struct de la q3c
   int tailleBufferDump;        // taille des buffers dump
   int indexIn;        // têtes d'écriture
   int indexOut;
+
+  // autocorrélation
+  double *buff_autocorr;
+  int tailleBufferAutocorr;
+  int indexAutocorr;
 };
 
 int write_buff_dump(double* buff, const int n_buff, double* buff_dump, const int n_buff_dump, int* ind_dump) {
@@ -82,7 +87,15 @@ void usage( void ) {
   std::cout << "    and oChannelOffset = optional output channel offset (default = 0).\n\n";
   exit( 0 );
 }
-
+void compute_autocorr(const double* x, const int Nx, double* y, const int Ny) {
+  for (int n = 0; n < Ny; n++) {
+    double sum = 0.0;
+    for (int k = n; k < Nx; k++) {
+      sum += x[k] * x[k - n];
+    }
+    y[n] = sum;
+  }
+}
 unsigned int getDeviceIndex( std::vector<std::string> deviceNames, bool isInput = false )
 {
   unsigned int i;
@@ -142,6 +155,16 @@ int inout( void *outputBuffer, void* inputBuffer, unsigned int nBufferFrames,
   }
   write_buff_dump(out, N, userdata->buff_out, userdata->tailleBufferDump, &userdata->indexOut);
 
+  //autocorr
+  const int Nx = (int) N;
+  const int Ny = Nx; // ou une autre taille <= Nx
+  double autocorr_buf[Ny]; // ou std::vector<double> autocorr_buf(Ny)
+
+  compute_autocorr(out, Nx, autocorr_buf, Ny);
+  write_buff_dump(autocorr_buf, Ny,
+                  userdata->buff_autocorr,
+                  userdata->tailleBufferAutocorr,
+                  &userdata->indexAutocorr);
   return 0;
 }
 
@@ -221,8 +244,11 @@ int main( int argc, char *argv[] )
   data.tailleBufferDump  = fs * 10; //10S
   data.buff_in  = (double*) calloc(data.tailleBufferDump, sizeof(double));
   data.buff_out  = (double*) calloc(data.tailleBufferDump, sizeof(double));
-
   data.indexIn = data.indexOut = 0;
+  // autocirr
+  data.tailleBufferAutocorr = data.tailleBufferDump * 2;
+  data.buff_autocorr = (double*) calloc(data.tailleBufferAutocorr, sizeof(double));
+  data.indexAutocorr = 0;
 
   if ( adac.openStream( &oParams, &iParams, FORMAT, fs, &bufferFrames, &inout, &data, &options ) ) {
     goto cleanup;
@@ -257,6 +283,17 @@ int main( int argc, char *argv[] )
 
   free(data.buff_in);
   free(data.buff_out);
+
+  //autocorr
+  f = fopen("/home/lilian/Documents/sicom3A/real_time_processing/BE_tstr_2026_v1(1)/BE_tstr_2026_v1/python/dump_autocorr.bin", "wb");
+  if (f != NULL) {
+    fwrite(data.buff_autocorr, sizeof(double), data.indexAutocorr, f);
+    fclose(f);
+  } else {
+    perror("fopen dump_autocorr.bin");
+  }
+
+  free(data.buff_autocorr);
 
   return 0;
 }
