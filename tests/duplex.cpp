@@ -39,6 +39,7 @@ typedef double MY_TYPE;
 
 struct userData // struct de la q3c
   {
+  double fs; //freq echant
   // unsigned int bufferBytes; //avec micro
   unsigned int channels; //avec fichier
   MY_TYPE *samples;       // whole audio file in memory
@@ -56,7 +57,31 @@ struct userData // struct de la q3c
   double *buff_autocorr;
   int tailleBufferAutocorr;
   int indexAutocorr;
+
+  // f0
+  double *buff_f0;
+  int tailleBufferF0;
+  int indexF0;
 };
+
+
+double find_f0_simple(const double* y, int Ny, double fs, double f_min, double f_max) {
+    int n_min = static_cast<int>(fs / f_max);
+    int n_max = static_cast<int>(fs / f_min);
+
+    if (n_min < 1) n_min = 1;
+    if (n_max >= Ny) n_max = Ny - 1;
+    if (n_min > n_max) return 0.0;
+
+    int best_n = n_min;
+    for (int n = n_min + 1; n <= n_max; ++n) {
+        if (y[n] > y[best_n]) {
+            best_n = n;
+        }
+    }
+
+    return fs / static_cast<double>(best_n);
+}
 
 int write_buff_dump(double* buff, const int n_buff, double* buff_dump, const int n_buff_dump, int* ind_dump) {
 
@@ -165,6 +190,10 @@ int inout( void *outputBuffer, void* inputBuffer, unsigned int nBufferFrames,
                   userdata->buff_autocorr,
                   userdata->tailleBufferAutocorr,
                   &userdata->indexAutocorr);
+  
+  // F0
+  double f0 = find_f0_simple(autocorr_buf, Ny, userdata->fs, 100.0, 400.0); // a voir en fonction des applications pour le range des la fmax et fmin
+  write_buff_dump(&f0, 1, userdata->buff_f0, userdata->tailleBufferF0, &userdata->indexF0);
   return 0;
 }
 
@@ -236,6 +265,7 @@ int main( int argc, char *argv[] )
   RtAudio::StreamOptions options;
   //options.flags |= RTAUDIO_NONINTERLEAVED;
   struct userData data;
+  data.fs = fs;
   // data.bufferBytes = bufferFrames * channels * sizeof( MY_TYPE ); avec micro
   data.channels = channels; // avec fichier
   data.positionInFile = 0;
@@ -249,6 +279,10 @@ int main( int argc, char *argv[] )
   data.tailleBufferAutocorr = data.tailleBufferDump * 2;
   data.buff_autocorr = (double*) calloc(data.tailleBufferAutocorr, sizeof(double));
   data.indexAutocorr = 0;
+  // f0
+  data.tailleBufferF0 = data.tailleBufferDump; // largement assez (1 valeur par callback)
+  data.buff_f0 = (double*) calloc(data.tailleBufferF0, sizeof(double));
+  data.indexF0 = 0;
 
   if ( adac.openStream( &oParams, &iParams, FORMAT, fs, &bufferFrames, &inout, &data, &options ) ) {
     goto cleanup;
@@ -292,8 +326,18 @@ int main( int argc, char *argv[] )
   } else {
     perror("fopen dump_autocorr.bin");
   }
-
   free(data.buff_autocorr);
+
+  // f0
+  f = fopen("/home/lilian/Documents/sicom3A/real_time_processing/BE_tstr_2026_v1(1)/BE_tstr_2026_v1/python/dump_f0.bin", "wb");
+  if (f != NULL) {
+    fwrite(data.buff_f0, sizeof(double), data.indexF0, f);
+    fclose(f);
+  } else {
+    perror("fopen dump_f0.bin");
+  }
+
+  free(data.buff_f0);
 
   return 0;
 }
