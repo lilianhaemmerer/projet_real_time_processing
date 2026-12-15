@@ -12,6 +12,9 @@
 #include <iostream>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
+#include <string>
+#include <cstdio>
 
 /*
 typedef char MY_TYPE;
@@ -36,7 +39,11 @@ typedef double MY_TYPE;
 
 struct userData // struct de la q3c
   {
-    unsigned int bufferBytes;
+  // unsigned int bufferBytes; //avec micro
+  unsigned int channels; //avec fichier
+  MY_TYPE *samples;       // whole audio file in memory
+  size_t NSamplesInFile;             // total number of samples in the file
+  size_t positionInFile;               // index of the next sample to send
   };
 
 void usage( void ) {
@@ -73,7 +80,7 @@ unsigned int getDeviceIndex( std::vector<std::string> deviceNames, bool isInput 
 double streamTimePrintIncrement = 1.0; // seconds
 double streamTimePrintTime = 1.0; // seconds
 
-int inout( void *outputBuffer, void *inputBuffer, unsigned int /*nBufferFrames*/,
+int inout( void *outputBuffer, void* /*inputBuffer*/, unsigned int nBufferFrames,
            double streamTime, RtAudioStreamStatus status, void *data )
 {
   // Since the number of input and output channels is equal, we can do
@@ -84,23 +91,52 @@ int inout( void *outputBuffer, void *inputBuffer, unsigned int /*nBufferFrames*/
     std::cout << "streamTime = " << streamTime << std::endl;
     streamTimePrintTime += streamTimePrintIncrement;
   }
+  
+  // utilisation micro
+  // userData *userdata = (userData *) data;
+  // size_t nbElements = userdata->bufferBytes / sizeof(MY_TYPE);
+  // MY_TYPE *in = (MY_TYPE *) inputBuffer;
+  // MY_TYPE *out = (MY_TYPE *) outputBuffer;
+  // for (size_t i = 0; i < nbElements; i++) {
+  //   out[i] = in[i];
+  // }
 
   userData *userdata = (userData *) data;
-  // memcpy( outputBuffer, inputBuffer, *bytes );
-  //remplacement memcpy()
-  size_t nbElements = userdata->bufferBytes / sizeof(MY_TYPE);
-  MY_TYPE *in = (MY_TYPE *) inputBuffer;
   MY_TYPE *out = (MY_TYPE *) outputBuffer;
-  for (size_t i = 0; i < nbElements; i++) {
-    out[i] = in[i];
-  }
+
+  // size_t N = userdata->bufferBytes / sizeof(MY_TYPE);   // = nBufferFrames * channels avec micro
+  size_t N = (size_t) nBufferFrames * userdata->channels; //ave cfichier
+
+  size_t remaining = userdata->NSamplesInFile - userdata->positionInFile;
+  size_t nCopy = (remaining < N) ? remaining : N;
+
+  for ( size_t i = 0; i < nCopy; i++ )
+    out[i] = userdata->samples[userdata->positionInFile + i];
+
+  for ( size_t i = nCopy; i < N; i++ )
+    out[i] = 0.0;
+
+  userdata->positionInFile += nCopy;
   return 0;
 }
 
 int main( int argc, char *argv[] )
 {
+  printf("taille MY_TYPE  %ld\n", sizeof(MY_TYPE));
+  FILE *fichier_a_lire = fopen("/home/lilian/Documents/sicom3A/real_time_processing/BE_tstr_2026_v1(1)/BE_tstr_2026_v1/audio_files/F01_a3_s100_v04.bin", "rb");
+  printf("adresse fichier %p \n", (void *)fichier_a_lire);
+  fseek(fichier_a_lire, 0L, SEEK_END);
+  long taille_fichier = ftell(fichier_a_lire);
+  fseek(fichier_a_lire, 0L, SEEK_SET);
+  printf("Taille du fichier octets: %ld \n", taille_fichier);
+  size_t nb_echantillons_fichier = taille_fichier / sizeof(MY_TYPE);
+  printf("Taille du fichier echantillons: %ld \n", nb_echantillons_fichier);
   unsigned int channels, fs, oDevice = 0, iDevice = 0, iOffset = 0, oOffset = 0;
-
+  
+  std::vector<MY_TYPE> fileSamples( nb_echantillons_fichier );
+  size_t nRead = fread( fileSamples.data(), sizeof(MY_TYPE), nb_echantillons_fichier, fichier_a_lire );
+  fclose( fichier_a_lire );
+  printf("Echantillons lus : %zu / %zu\n", nRead, nb_echantillons_fichier);
   
   // Minimal command-line checking
   if (argc < 3 || argc > 7 ) usage();
@@ -152,8 +188,12 @@ int main( int argc, char *argv[] )
   RtAudio::StreamOptions options;
   //options.flags |= RTAUDIO_NONINTERLEAVED;
   struct userData data;
-  data.bufferBytes = bufferFrames * channels * sizeof( MY_TYPE );
-  
+  // data.bufferBytes = bufferFrames * channels * sizeof( MY_TYPE ); avec micro
+  data.channels = channels; // avec fichier
+  data.positionInFile = 0;
+  data.NSamplesInFile = nRead;
+  data.samples        = fileSamples.data();
+
   if ( adac.openStream( &oParams, &iParams, FORMAT, fs, &bufferFrames, &inout, &data, &options ) ) {
     goto cleanup;
   }
