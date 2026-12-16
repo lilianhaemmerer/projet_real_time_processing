@@ -203,12 +203,20 @@ int inout( void *outputBuffer, void* inputBuffer, unsigned int nBufferFrames,
   //     if (userdata->positionInFile >= userdata->NSamplesInFile)
   //         userdata->positionInFile = 0;
   // }
+
+  // synthese prendre un cafe
+  // std::vector<double> sig_in(N, 0.0);
+  // for (size_t i = 0; i < N; i++) {
+  //   sig_in[i] = userdata->samples[userdata->positionInFile];
+  //   userdata->positionInFile++;
+  //   if (userdata->positionInFile >= userdata->NSamplesInFile)
+  //     userdata->positionInFile = 0;
+  // }
+
+  // synthese vocale
   std::vector<double> sig_in(N, 0.0);
   for (size_t i = 0; i < N; i++) {
-    sig_in[i] = userdata->samples[userdata->positionInFile];
-    userdata->positionInFile++;
-    if (userdata->positionInFile >= userdata->NSamplesInFile)
-      userdata->positionInFile = 0;
+    sig_in[i] = static_cast<double>(in[i]);
   }
   write_buff_dump(out, N, userdata->buff_out, userdata->tailleBufferDump, &userdata->indexOut);
 
