@@ -223,16 +223,17 @@ int inout( void *outputBuffer, void* inputBuffer, unsigned int nBufferFrames,
   //autocorr
   const int Nx = (int) N;
   const int Ny = Nx; // ou une autre taille <= Nx
-  double autocorr_buf[Ny]; // ou std::vector<double> autocorr_buf(Ny)
+  // double autocorr_buf[Ny]; // ou std::vector<double> autocorr_buf(Ny)
+  std::vector<double> autocorr_buf(Ny, 0.0);
 
-  compute_autocorr(out, Nx, autocorr_buf, Ny);
-  write_buff_dump(autocorr_buf, Ny,
+  compute_autocorr(sig_in.data(), Nx, autocorr_buf.data(), Ny);
+  write_buff_dump(autocorr_buf.data(), Ny,
                   userdata->buff_autocorr,
                   userdata->tailleBufferAutocorr,
                   &userdata->indexAutocorr);
   
   // F0
-  double f0 = find_f0_simple(autocorr_buf, Ny, userdata->fs, 100.0, 400.0); // a voir en fonction des applications pour le range des la fmax et fmin
+  double f0 = find_f0_simple(autocorr_buf.data(), Ny, userdata->fs, 50.0, 200.0); // a voir en fonction des applications pour le range des la fmax et fmin
   // synthese 
   std::vector<double> amps(userdata->nbHarmonics, 0.0);
   get_harmonics_amp(sig_in.data(), Nx, userdata->fs, f0, userdata->nbHarmonics, amps.data());
